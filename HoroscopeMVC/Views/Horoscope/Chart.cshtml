@@ -1,0 +1,211 @@
+﻿@model HoroscopeMVC.Models.Person
+
+<div class="container-fluid mt-3">
+    <h1>@Model.Name horoszkóp adatai</h1>
+
+    <div class="row mt-4">
+        <!-- Bal oldal: Radix körábra -->
+        <div class="col-lg-6 text-center mb-4">
+            <canvas id="radixCanvas" width="500" height="500" style="max-width: 100%; background: #fff; border-radius: 50%; box-shadow: 0 4px 8px rgba(0,0,0,0.05);"></canvas>
+        </div>
+
+        <!-- Jobb oldal: Táblázat és adatok -->
+        <div class="col-lg-6">
+            <div class="card mb-3">
+                <div class="card-body">
+                    <h5>Születési paraméterek</h5>
+                    <p>Dátum: @Model.BirthDate.ToString("yyyy.MM.dd. HH:mm") | Hely: @Model.BirthPlace</p>
+                </div>
+            </div>
+
+            <h3>Bolygóállások</h3>
+            <table class="table table-striped">
+                <thead>
+                    <tr>
+                        <th>Égitest</th>
+                        <th>Zodiákus jegy</th>
+                        <th>Pozíció (fok)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (ViewBag.Positions != null)
+                    {
+                        foreach (var p in (IEnumerable<HoroscopeMVC.Models.PlanetaryPosition>)ViewBag.Positions)
+                        {
+                            <tr>
+                                <td><strong>@p.PlanetName</strong></td>
+                                <td>@p.ZodiacSign</td>
+                                <td>@p.Longitude°</td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+            <br />
+            <a asp-action="List" class="btn btn-secondary">Vissza a listához</a>
+        </div>
+    </div>
+</div>
+
+@if (ViewBag.Positions != null && ViewBag.Houses != null)
+{
+    <!-- Adatok átadása a JavaScriptnek -->
+    <input type="hidden" id="positionsData" value="@System.Text.Json.JsonSerializer.Serialize(ViewBag.Positions)" />
+    <input type="hidden" id="housesData" value="@System.Text.Json.JsonSerializer.Serialize(ViewBag.Houses)" />
+
+    <script>
+        const positions = JSON.parse(document.getElementById('positionsData').value);
+        const houses = JSON.parse(document.getElementById('housesData').value);
+
+        const planetSymbols = {
+            "Nap": "☉", "Hold": "☽", "Merkúr": "☿", "Vénusz": "♀",
+            "Mars": "♂", "Jupiter": "♃", "Szaturnusz": "♄",
+            "Uránusz": "♅", "Neptunusz": "♆", "Plútó": "♇",
+            "Aszcendens (ASC)": "ASC", "Medium Coeli (MC)": "MC"
+        };
+
+        const canvas = document.getElementById('radixCanvas');
+        const ctx = canvas.getContext('2d');
+        const centerX = canvas.width / 2;
+        const centerY = canvas.height / 2;
+        const outerRadius = 230;
+        const innerRadius = 160;
+        const centerHubRadius = 35; // A középső lezáró kör sugara
+
+        const zodiacSigns = ["Kos", "Bika", "Ikrek", "Rák", "Oroszlán", "Szűz", "Mérleg", "Skorpió", "Nyilas", "Bak", "Vízöntő", "Halak"];
+        const zodiacSymbols = ["♈", "♉", "♊", "♋", "♌", "♍", "♎", "♏", "♐", "♑", "♒", "♓"];
+
+        // 1. Aszcendens (ASC) megkeresése
+        let ascPos = positions.find(p => p.PlanetName.includes("ASC"));
+        let ascAbsolute = 0;
+        if (ascPos) {
+            let ascSignIdx = zodiacSigns.indexOf(ascPos.ZodiacSign);
+            ascAbsolute = ascSignIdx * 30 + ascPos.Longitude;
+        }
+
+        // 2. Zodiákus körgyűrű
+        for (let i = 0; i < 12; i++) {
+            let signStartDeg = i * 30;
+            let signEndDeg = (i + 1) * 30;
+
+            let cStart = 180 - (signStartDeg - ascAbsolute);
+            let cEnd = 180 - (signEndDeg - ascAbsolute);
+
+            let radStart = cStart * Math.PI / 180;
+            let radEnd = cEnd * Math.PI / 180;
+
+            ctx.beginPath();
+            ctx.moveTo(centerX, centerY);
+            ctx.arc(centerX, centerY, outerRadius, radStart, radEnd, true);
+
+            ctx.fillStyle = i % 2 === 0 ? "#ffffff" : "#f8f9fa";
+            ctx.fill();
+            ctx.strokeStyle = "#dcdcdc";
+            ctx.stroke();
+
+            let midD = signStartDeg + 15;
+            let radMid = (180 - (midD - ascAbsolute)) * Math.PI / 180;
+            let textX = centerX + Math.cos(radMid) * (outerRadius - 35);
+            let textY = centerY + Math.sin(radMid) * (outerRadius - 35);
+
+            ctx.fillStyle = "#777";
+            ctx.font = "20px Arial";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(zodiacSymbols[i], textX, textY);
+        }
+
+        // 3. Külső 360 fokos skála fényszögekhez (5 és 10 fokonként hosszabb vonalakkal)
+        for (let deg = 0; deg < 360; deg++) {
+            let radAngle = (180 - (deg - ascAbsolute)) * Math.PI / 180;
+
+            let isTen = deg % 10 === 0;
+            let isFive = deg % 5 === 0;
+            let tickLen = isTen ? 10 : (isFive ? 7 : 4);
+
+            ctx.beginPath();
+            ctx.moveTo(centerX + Math.cos(radAngle) * outerRadius, centerY + Math.sin(radAngle) * outerRadius);
+            ctx.lineTo(centerX + Math.cos(radAngle) * (outerRadius + tickLen), centerY + Math.sin(radAngle) * (outerRadius + tickLen));
+            ctx.strokeStyle = isTen ? "#555" : "#aaa";
+            ctx.lineWidth = isTen ? 1.5 : 1;
+            ctx.stroke();
+        }
+
+        // Belső üres kör a bolygóknak
+        ctx.beginPath();
+        ctx.arc(centerX, centerY, innerRadius, 0, 2 * Math.PI);
+        ctx.fillStyle = "#ffffff";
+        ctx.fill();
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = "#aaa";
+        ctx.stroke();
+
+        // 4. Placidus házak vonalai és számozása
+        for (let i = 0; i < 12; i++) {
+            let hDegree = houses[i];
+            let radAngle = (180 - (hDegree - ascAbsolute)) * Math.PI / 180;
+
+            let isAngular = (i === 0 || i === 3 || i === 6 || i === 9);
+
+            ctx.beginPath();
+            ctx.moveTo(centerX + Math.cos(radAngle) * centerHubRadius, centerY + Math.sin(radAngle) * centerHubRadius);
+            ctx.lineTo(centerX + Math.cos(radAngle) * innerRadius, centerY + Math.sin(radAngle) * innerRadius);
+            ctx.strokeStyle = isAngular ? "#ff4444" : "#cccccc";
+            ctx.lineWidth = isAngular ? 2 : 1;
+            ctx.stroke();
+
+            let nextDegree = houses[(i + 1) % 12];
+            let diff = nextDegree - hDegree;
+            if (diff < 0) diff += 360;
+            let midDegree = hDegree + (diff / 2);
+            let midRadAngle = (180 - (midDegree - ascAbsolute)) * Math.PI / 180;
+
+            let textR = 60;
+            ctx.fillStyle = "#888";
+            ctx.font = "bold 14px Arial";
+            ctx.fillText((i + 1).toString(), centerX + Math.cos(midRadAngle) * textR, centerY + Math.sin(midRadAngle) * textR);
+        }
+
+        // 5. Belső lezáró kör (középpont)
+        ctx.beginPath();
+        ctx.arc(centerX, centerY, centerHubRadius, 0, 2 * Math.PI);
+        ctx.fillStyle = "#ffffff";
+        ctx.fill();
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = "#aaa";
+        ctx.stroke();
+
+        // Letisztult középpont pötty
+        ctx.beginPath();
+        ctx.arc(centerX, centerY, 3, 0, 2 * Math.PI);
+        ctx.fillStyle = "#ddd";
+        ctx.fill();
+
+        // 6. Bolygók és tengelyek elhelyezése
+        positions.forEach(p => {
+            const signIndex = zodiacSigns.indexOf(p.ZodiacSign);
+            const absoluteDegree = (signIndex * 30) + p.Longitude;
+            const radAngle = (180 - (absoluteDegree - ascAbsolute)) * Math.PI / 180;
+
+            const isAxis = p.PlanetName.includes("ASC") || p.PlanetName.includes("MC");
+
+            let tickLength = isAxis ? 20 : 8;
+            ctx.beginPath();
+            ctx.moveTo(centerX + Math.cos(radAngle) * innerRadius, centerY + Math.sin(radAngle) * innerRadius);
+            ctx.lineTo(centerX + Math.cos(radAngle) * (innerRadius - tickLength), centerY + Math.sin(radAngle) * (innerRadius - tickLength));
+            ctx.strokeStyle = isAxis ? "#000" : "#555";
+            ctx.lineWidth = isAxis ? 2 : 1.5;
+            ctx.stroke();
+
+            let displaySymbol = planetSymbols[p.PlanetName] || p.PlanetName.substring(0, 3);
+
+            let textRadius = innerRadius - (isAxis ? 35 : 22);
+            const tx = centerX + Math.cos(radAngle) * textRadius;
+            const ty = centerY + Math.sin(radAngle) * textRadius;
+
+            ctx.fillStyle = isAxis ? "#000" : "#333";
+            ctx.font = isAxis ? "bold 13px Arial" : "20px Arial";
+            ctx.fillText(displaySymbol, tx, ty);
+        });
+    </script>
+}

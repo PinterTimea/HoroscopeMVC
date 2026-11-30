@@ -1,0 +1,39 @@
+﻿@model List<HoroscopeMVC.Models.Person>
+
+<h1>Felvett személyek listája</h1>
+
+<p>
+    <a asp-action="Index" class="btn btn-primary">Új adat felvétele</a>
+</p>
+
+<table class="table table-hover">
+    <thead>
+        <tr>
+            <th>Név</th>
+            <th>Születési dátum</th>
+            <th>Műveletek</th> @* Külön oszlop a gomboknak *@
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var person in Model)
+        {
+            <tr>
+                @* 1. oszlop: A NÉV *@
+                <td><strong>@person.Name</strong></td>
+
+                @* 2. oszlop: A DÁTUM *@
+                <td>@person.BirthDate.ToString("yyyy. MM. dd. HH:mm:ss")</td>
+
+                @* 3. oszlop: A GOMBOK *@
+                <td>
+                    <a asp-action="Chart" asp-route-id="@person.Id" class="btn btn-info btn-sm">Ábra</a>
+
+                    <!-- EZT A GOMBOT ADJUK HOZZÁ -->
+                    <a asp-action="Rectification" asp-route-id="@person.Id" class="btn btn-warning btn-sm text-dark">Pontosítás</a>
+
+                    <a asp-action="Delete" asp-route-id="@person.Id" class="btn btn-danger btn-sm" onclick="return confirm('Biztosan törlöd?');">Törlés</a>
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>

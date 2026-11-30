@@ -1,0 +1,18 @@
+﻿@model HoroscopeMVC.Models.Person
+
+<h1>Horoszkóp adatfelvétel</h1>
+<form method="post" asp-action="Add">
+    <div class="mb-3">
+        <label>Név:</label>
+        <input asp-for="Name" class="form-control" required />
+    </div>
+    <div class="mb-3">
+        <label>Születési dátum:</label>
+        <input asp-for="BirthDate" type="datetime-local" step="1" class="form-control" required />
+    </div>
+    <div class="mb-3">
+        <label>Születési hely (Város):</label>
+        <input asp-for="BirthPlace" class="form-control" required />
+    </div>
+    <button type="submit" class="btn btn-success">Hozzáadás</button>
+</form>

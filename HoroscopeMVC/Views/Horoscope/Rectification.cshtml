@@ -1,0 +1,425 @@
+﻿@model IEnumerable<HoroscopeMVC.Models.LifeEvent>
+
+<div class="container mt-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h2>@ViewBag.Person.Name - Primer Pontosítás</h2>
+        <a asp-action="List" class="btn btn-secondary">Vissza a listához</a>
+    </div>
+
+    <div class="row">
+        <!-- Bal oldal: Rögzített események, Pontosítás indítása és Eredmények -->
+        <div class="col-md-5">
+            <h4 class="mb-3">Rögzített események</h4>
+            @if (!Model.Any())
+            {
+                <p class="text-muted">Még nincs rögzítve életesemény.</p>
+            }
+            else
+            {
+                <div class="list-group">
+                    @foreach (var ev in Model)
+                    {
+                        <div class="list-group-item list-group-item-action d-flex justify-content-between align-items-start shadow-sm mb-2 border-0 rounded">
+                            <div>
+                                <h6 class="mb-1 text-primary">@ev.EventName</h6>
+                                <small class="text-muted">Dátum: <strong>@ev.EventDate.ToString("yyyy. MM. dd.")</strong></small><br />
+                                <small class="text-secondary">
+                                    Házak: @(string.IsNullOrEmpty(ev.SelectedHouses) ? "-" : ev.SelectedHouses) |
+                                    Bolygók: @(string.IsNullOrEmpty(ev.SelectedPlanets) ? "-" : ev.SelectedPlanets)
+                                </small>
+                            </div>
+                            <div class="d-flex gap-1 mt-2">
+                                <button type="button"
+                                        class="btn btn-sm btn-outline-primary"
+                                        onclick="editEvent(this)"
+                                        data-id="@ev.Id"
+                                        data-name="@ev.EventName"
+                                        data-date="@ev.EventDate.ToString("yyyy-MM-dd")"
+                                        data-houses="@ev.SelectedHouses"
+                                        data-planets="@ev.SelectedPlanets">
+                                    Módosítás
+                                </button>
+                                <a asp-action="DeleteLifeEvent" asp-route-id="@ev.Id" asp-route-personId="@ev.PersonId" class="btn btn-sm btn-outline-danger" onclick="return confirm('Biztosan törlöd ezt az eseményt?');">
+                                    Törlés
+                                </a>
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+
+            <!-- Pontosítás indítása -->
+            <div class="mt-4">
+                @if (Model.Count() < 3)
+                {
+                    <div class="alert alert-warning small">
+                        A pontosítás indításához legalább <strong>3 életesemény</strong> rögzítése szükséges (jelenleg: @Model.Count() db).
+                    </div>
+                    <button class="btn btn-primary w-100" disabled>Pontosítás indítása</button>
+                }
+                else
+                {
+                    <form method="post" asp-action="RunRectification" class="card card-body bg-light border-0 shadow-sm">
+                        <input type="hidden" name="id" value="@ViewBag.Person.Id" />
+
+                        <div class="row g-2 mb-2">
+                            <div class="col-6">
+                                <label class="form-label small fw-bold mb-1">Kezdő időpont</label>
+                                <input type="time" name="startTime" class="form-control form-control-sm"
+                                       value="@(ViewBag.StartTime ?? "00:00")" required />
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label small fw-bold mb-1">Záró időpont</label>
+                                <input type="time" name="endTime" class="form-control form-control-sm"
+                                       value="@(ViewBag.EndTime ?? "23:59")" required />
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold mb-1">Keresési algoritmus</label>
+                            <select name="strategyType" class="form-select form-select-sm">
+                                <option value="bruteforce" selected="@(ViewBag.StrategyType == "bruteforce" || ViewBag.StrategyType == null)">
+                                    Brute-Force (Teljes bejárás)
+                                </option>
+                                <option value="branchandbound" selected="@(ViewBag.StrategyType == "branchandbound")">
+                                    Ág-vágásos (Branch-and-Bound)
+                                </option>
+                                <option value="coarsetofine" selected="@(ViewBag.StrategyType == "coarsetofine")">
+                                    Durva–finom (Coarse-to-Fine)
+                                </option>
+                            </select>
+                        </div>
+
+                        <button type="submit" class="btn btn-primary w-100 fw-bold">Pontosítás indítása</button>
+                    </form>
+                }
+            </div>
+
+            <!-- Eredmények megjelenítése -->
+            @if (ViewBag.HasRun == true)
+            {
+                var summary = ViewBag.Summary as HoroscopeMVC.Models.RectificationSummary;
+                var results = ViewBag.Results as List<HoroscopeMVC.Models.RectificationResult>;
+
+                <div class="mt-4">
+                    <h5>Lehetséges születési időpontok</h5>
+
+                    @if (summary != null)
+                    {
+                        <div class="alert alert-light border small mb-2 py-2">
+                            <strong>Algoritmus:</strong> @summary.StrategyName<br />
+                            <strong>Futási idő:</strong> <span class="badge bg-dark">@summary.ExecutionTimeMs ms</span> |
+                            <strong>Vizsgált percek:</strong> @summary.EvaluatedMinutes db
+                        </div>
+                    }
+
+                    @if (results == null || !results.Any())
+                    {
+                        <div class="alert alert-danger small">
+                            A megadott időtartományban nem található megfelelő találat (még 2 hibával sem).
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="list-group">
+                            @foreach (var res in results)
+                            {
+                                var badgeClass = res.MissesCount == 0 ? "bg-success" : (res.MissesCount == 1 ? "bg-warning text-dark" : "bg-secondary");
+                                <div class="list-group-item">
+                                    <div class="d-flex justify-content-between align-items-center">
+                                        <strong>@res.CandidateTime.ToString("yyyy. MM. dd. HH:mm")</strong>
+                                        <div>
+                                            <span class="badge bg-info text-dark me-1">@res.MatchPercentage% pontosság</span>
+                                            <span class="badge @badgeClass">
+                                                @res.HitsCount / @res.TotalEvents találat @(res.MissesCount > 0 ? $"({res.MissesCount} hiba)" : "")
+                                            </span>
+                                        </div>
+                                    </div>
+                                    <ul class="mb-0 mt-1 small text-muted">
+                                        @foreach (var detail in res.HitDetails)
+                                        {
+                                            <li>@detail</li>
+                                        }
+                                    </ul>
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+
+        <!-- Jobb oldal: Új esemény felvétele / módosítása -->
+        <div class="col-md-7">
+            <div class="card shadow-sm border-0">
+                <div class="card-header bg-info text-white">
+                    <h5 class="mb-0" id="formTitle">Új esemény hozzáadása</h5>
+                </div>
+                <div class="card-body bg-light">
+                    <form method="post" asp-action="AddLifeEvent" id="eventForm">
+                        <input type="hidden" name="Id" id="eventId" value="0" />
+                        <input type="hidden" name="PersonId" value="@ViewBag.Person.Id" />
+                        <input type="hidden" name="EventName" id="finalEventName" required />
+
+                        <div class="row mb-3">
+                            <div class="col-md-7">
+                                <label class="form-label fw-bold">Esemény típusa</label>
+                                <select id="eventSelect" class="form-select" required>
+                                    <option value="" disabled selected>Válassz eseményt...</option>
+                                    <option value="CUSTOM" class="fw-bold text-primary">+ Saját esemény megadása...</option>
+                                    <option disabled>──────────</option>
+                                    <option value="Anya halála">Anya halála</option>
+                                    <option value="Apa halála">Apa halála</option>
+                                    <option value="Baleset">Baleset</option>
+                                    <option value="Barátság vége">Barátság vége</option>
+                                    <option value="Betegség kezdete">Betegség kezdete</option>
+                                    <option value="Esküvő">Esküvő</option>
+                                    <option value="Felsőfokú tanulmányok kezdete">Felsőfokú tanulmányok kezdete</option>
+                                    <option value="Felsőfokú tanulmányok vége">Felsőfokú tanulmányok vége</option>
+                                    <option value="Fontos vizsga">Fontos vizsga</option>
+                                    <option value="Gyermek elvesztése">Gyermek elvesztése</option>
+                                    <option value="Gyermek születése">Gyermek születése</option>
+                                    <option value="Hitel felvétel">Hitel felvétel</option>
+                                    <option value="Ingatlan vásárlás">Ingatlan vásárlás</option>
+                                    <option value="Jogosítvány megszerzése">Jogosítvány megszerzése</option>
+                                    <option value="Kórházi ellátás">Kórházi ellátás</option>
+                                    <option value="Költözés">Költözés</option>
+                                    <option value="Külföldre költözés">Külföldre költözés</option>
+                                    <option value="Külső drasztikus megváltozása">Külső drasztikus megváltozása</option>
+                                    <option value="Otthon felújítás">Otthon felújítás</option>
+                                    <option value="Öröklés">Öröklés</option>
+                                    <option value="Párkapcsolat kezdete">Párkapcsolat kezdete</option>
+                                    <option value="Párkapcsolat vége">Párkapcsolat vége</option>
+                                    <option value="Szerelem kezdete">Szerelem kezdete</option>
+                                    <option value="Testvér születése">Testvér születése</option>
+                                    <option value="Titkos szerelem kezdete">Titkos szerelem kezdete</option>
+                                    <option value="Új cél / Új hivatás">Új cél / Új hivatás</option>
+                                    <option value="Új munkahely">Új munkahely</option>
+                                    <option value="Válás">Válás</option>
+                                    <option value="Vállalkozás kezdete">Vállalkozás kezdete</option>
+                                </select>
+
+                                <!-- Rejtett szövegmező saját eseményhez -->
+                                <input type="text" id="customEventInput" class="form-control mt-2 d-none" placeholder="Írd be a saját esemény nevét..." />
+                            </div>
+                            <div class="col-md-5">
+                                <label class="form-label fw-bold">Dátum</label>
+                                <input type="date" name="EventDate" id="eventDateInput" class="form-control" min="1900-01-01" max="9999-12-31" required />
+                            </div>
+                        </div>
+
+                        <hr />
+
+                        <div class="row">
+                            <!-- Analógiák (Házak) tooltip-pel -->
+                            <div class="col-md-5">
+                                <h6 class="fw-bold text-secondary mb-3">Analógiák (Házak) <small class="fw-normal text-muted">(súgó: egér fölé)</small></h6>
+                                @{
+                                    string[] houseTooltips = {
+                                "1. ház: Egó, külső megjelenés, fizikai test, új kezdet",
+                                "2. ház: Anyagiak, pénzügyek, saját értékek, biztonság",
+                                "3. ház: Közlekedés, tanulás, vizsga, testvérek, kommunikáció",
+                                "4. ház: Otthon, család, gyökerek, ingatlan, anya",
+                                "5. ház: Szerelem, gyermek, kreativitás, öröm, hobbi",
+                                "6. ház: Mindennapi munka, egészség, betegség, rutin",
+                                "7. ház: Párkapcsolat, házasság, társulás, nyílt ellenségek",
+                                "8. ház: Krízis, veszteség, halál, hitel, öröklés, átalakulás",
+                                "9. ház: Külföld, felsőoktatás, világnézet, jogi ügyek",
+                                "10. ház: Karrier, hivatás, társadalmi státusz, célok, apa",
+                                "11. ház: Barátok, közösség, jövőbeli tervek, vágyak",
+                                "12. ház: Titkok, elvonulás, kórház, elengedés, tudattalan"
+                                                        };
+                                }
+                                <div class="row g-2">
+                                    @for (int i = 1; i <= 12; i++)
+                                    {
+                                        <div class="col-6">
+                                            <div class="form-check" title="@houseTooltips[i - 1]" style="cursor: help;">
+                                                <input class="form-check-input" type="checkbox" name="houses" value="@i" id="house_@i">
+                                                <label class="form-check-label" for="house_@i" style="cursor: help;">@i. ház</label>
+                                            </div>
+                                        </div>
+                                    }
+                                </div>
+                            </div>
+
+                            <!-- Determinálók (Bolygók) tooltip-pel -->
+                            <div class="col-md-7">
+                                <h6 class="fw-bold text-secondary mb-3">Determináló (Bolygók)</h6>
+                                @{
+                                    string[] planets = { "Nap", "Hold", "Merkúr", "Vénusz", "Mars", "Jupiter", "Szaturnusz", "Uránusz", "Neptunusz", "Plútó" };
+                                    string[] symbols = { "☉", "☽", "☿", "♀", "♂", "♃", "♄", "♅", "♆", "♇" };
+                                    string[] planetTooltips = {
+                                "Nap: Életerő, önmegvalósítás, siker, apa, tekintély",
+                                "Hold: Erős érzelmek, család, otthon, anyaság, lelkiállapot",
+                                "Merkúr: Kommunikáció, papírmunka, vizsga, utazás, szerződés",
+                                "Vénusz: Szerelem, harmónia, pénz, szépség, esküvő",
+                                "Mars: Cselekvés, konfliktus, baleset, műtét, lendület, akarat",
+                                "Jupiter: Szerencse, növekedés, külföld, tanulmányok, bőség",
+                                "Szaturnusz: Felelősség, korlátok, komoly döntés, veszteség, kitartás",
+                                "Uránusz: Váratlan esemény, hirtelen fordulat, szakítás, szabadság",
+                                "Neptunusz: Csalódás, ködös helyzet, titok, áldozat, művészet",
+                                "Plútó: Drasztikus átalakulás, hatalom, krízis, újjászületés"
+                                                        };
+                                }
+                                <div class="row g-2">
+                                    @for (int i = 0; i < planets.Length; i++)
+                                    {
+                                        <div class="col-6">
+                                            <div class="form-check" title="@planetTooltips[i]" style="cursor: help;">
+                                                <input class="form-check-input" type="checkbox" name="planets" value="@planets[i]" id="planet_@i">
+                                                <label class="form-check-label" for="planet_@i" style="cursor: help;"><strong>@symbols[i]</strong> @planets[i]</label>
+                                            </div>
+                                        </div>
+                                    }
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="mt-4 text-end">
+                            <button type="button" id="cancelEditBtn" class="btn btn-secondary px-3 me-2 d-none" onclick="cancelEdit()">Mégse</button>
+                            <button type="submit" id="submitBtn" class="btn btn-success px-4">Mentés</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script>
+        const eventDefaults = {
+            "Anya halála": { houses: [4, 8], planets: ["Hold", "Szaturnusz"] },
+            "Apa halála": { houses: [10, 8], planets: ["Nap", "Szaturnusz"] },
+            "Baleset": { houses: [1, 3, 8], planets: ["Mars", "Uránusz"] },
+            "Barátság vége": { houses: [11], planets: ["Szaturnusz", "Uránusz"] },
+            "Betegség kezdete": { houses: [1, 6], planets: ["Szaturnusz", "Mars"] },
+            "Esküvő": { houses: [7], planets: ["Vénusz", "Jupiter"] },
+            "Felsőfokú tanulmányok kezdete": { houses: [9], planets: ["Jupiter", "Merkúr"] },
+            "Felsőfokú tanulmányok vége": { houses: [9, 10], planets: ["Jupiter", "Szaturnusz"] },
+            "Fontos vizsga": { houses: [3, 9], planets: ["Merkúr", "Szaturnusz"] },
+            "Gyermek elvesztése": { houses: [5, 8], planets: ["Hold", "Szaturnusz", "Plútó"] },
+            "Gyermek születése": { houses: [5], planets: ["Hold", "Jupiter"] },
+            "Hitel felvétel": { houses: [2, 8], planets: ["Szaturnusz", "Jupiter"] },
+            "Ingatlan vásárlás": { houses: [2, 4], planets: ["Hold", "Vénusz", "Szaturnusz"] },
+            "Jogosítvány megszerzése": { houses: [3], planets: ["Merkúr", "Mars"] },
+            "Kórházi ellátás": { houses: [6, 12], planets: ["Neptunusz", "Mars"] },
+            "Költözés": { houses: [4], planets: ["Hold", "Uránusz"] },
+            "Külföldre költözés": { houses: [4, 9], planets: ["Jupiter", "Hold"] },
+            "Külső drasztikus megváltozása": { houses: [1], planets: ["Plútó", "Uránusz"] },
+            "Otthon felújítás": { houses: [4], planets: ["Mars", "Vénusz"] },
+            "Öröklés": { houses: [2, 8], planets: ["Plútó", "Jupiter"] },
+            "Párkapcsolat kezdete": { houses: [5, 7], planets: ["Vénusz", "Mars"] },
+            "Párkapcsolat vége": { houses: [7], planets: ["Uránusz", "Szaturnusz"] },
+            "Szerelem kezdete": { houses: [5], planets: ["Vénusz", "Nap"] },
+            "Testvér születése": { houses: [3], planets: ["Merkúr", "Hold"] },
+            "Titkos szerelem kezdete": { houses: [5, 12], planets: ["Vénusz", "Neptunusz"] },
+            "Új cél / Új hivatás": { houses: [10, 11], planets: ["Nap", "Jupiter"] },
+            "Új munkahely": { houses: [6, 10], planets: ["Merkúr", "Szaturnusz"] },
+            "Válás": { houses: [7, 8], planets: ["Uránusz", "Szaturnusz"] },
+            "Vállalkozás kezdete": { houses: [1, 2, 10], planets: ["Nap", "Mars", "Jupiter"] }
+        };
+
+        const eventSelect = document.getElementById('eventSelect');
+        const customInput = document.getElementById('customEventInput');
+        const finalEventName = document.getElementById('finalEventName');
+
+        eventSelect.addEventListener('change', function (e) {
+            document.querySelectorAll('input[type="checkbox"]').forEach(cb => cb.checked = false);
+
+            const val = e.target.value;
+
+            if (val === "CUSTOM") {
+                customInput.classList.remove('d-none');
+                customInput.required = true;
+                customInput.focus();
+                finalEventName.value = customInput.value;
+            } else {
+                customInput.classList.add('d-none');
+                customInput.required = false;
+                customInput.value = "";
+                finalEventName.value = val;
+
+                const defaults = eventDefaults[val];
+                if (defaults) {
+                    defaults.houses.forEach(h => {
+                        const cb = document.getElementById('house_' + h);
+                        if (cb) cb.checked = true;
+                    });
+                    defaults.planets.forEach(p => {
+                        const cb = document.querySelector(`input[name="planets"][value="${p}"]`);
+                        if (cb) cb.checked = true;
+                    });
+                }
+            }
+        });
+
+        customInput.addEventListener('input', function (e) {
+            finalEventName.value = e.target.value;
+        });
+
+        document.getElementById('eventForm').addEventListener('submit', function () {
+            if (eventSelect.value === "CUSTOM") {
+                finalEventName.value = customInput.value.trim();
+            } else {
+                finalEventName.value = eventSelect.value;
+            }
+        });
+
+        function editEvent(btn) {
+            const id = btn.dataset.id;
+            const name = btn.dataset.name;
+            const date = btn.dataset.date;
+            const houses = btn.dataset.houses ? btn.dataset.houses.split(',') : [];
+            const planets = btn.dataset.planets ? btn.dataset.planets.split(',') : [];
+
+            document.getElementById('eventId').value = id;
+            document.getElementById('eventDateInput').value = date;
+
+            const optionExists = Array.from(eventSelect.options).some(opt => opt.value === name);
+            if (optionExists) {
+                eventSelect.value = name;
+                customInput.classList.add('d-none');
+                customInput.required = false;
+                customInput.value = "";
+            } else {
+                eventSelect.value = "CUSTOM";
+                customInput.classList.remove('d-none');
+                customInput.required = true;
+                customInput.value = name;
+            }
+            finalEventName.value = name;
+
+            document.querySelectorAll('input[type="checkbox"]').forEach(cb => cb.checked = false);
+
+            houses.forEach(h => {
+                const cb = document.getElementById('house_' + h.trim());
+                if (cb) cb.checked = true;
+            });
+
+            planets.forEach(p => {
+                const cb = document.querySelector(`input[name="planets"][value="${p.trim()}"]`);
+                if (cb) cb.checked = true;
+            });
+
+            document.getElementById('formTitle').textContent = "Esemény módosítása";
+            document.getElementById('submitBtn').textContent = "Módosítás mentése";
+            document.getElementById('cancelEditBtn').classList.remove('d-none');
+
+            document.getElementById('eventForm').scrollIntoView({ behavior: 'smooth' });
+        }
+
+        function cancelEdit() {
+            document.getElementById('eventForm').reset();
+            document.getElementById('eventId').value = "0";
+            finalEventName.value = "";
+            customInput.classList.add('d-none');
+            customInput.required = false;
+
+            document.getElementById('formTitle').textContent = "Új esemény hozzáadása";
+            document.getElementById('submitBtn').textContent = "Mentés";
+            document.getElementById('cancelEditBtn').classList.add('d-none');
+        }
+    </script>
+}
